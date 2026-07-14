@@ -1,0 +1,224 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spam Desk · Email Spam Classifier · Day 16</title>
+  <link rel="stylesheet" href="{% static 'classifier/app.css' %}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='%23211f1a'/><text x='32' y='44' font-size='34' font-family='monospace' font-weight='700' fill='%23b23a2e' text-anchor='middle'>%40</text></svg>">
+</head>
+<body>
+
+<!-- ── Top bar ─────────────────────────────────────────────── -->
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">@</span>
+    <span class="brand-text">Spam&nbsp;Desk
+      <small>Email Spam Classifier · DS Day 16</small>
+    </span>
+  </div>
+  <span class="spacer"></span>
+  <span class="chip mono">TF-IDF + LogisticRegression · scikit-learn</span>
+</header>
+
+{% if not trained %}
+<main class="wrap">
+  <section class="untrained">
+    <div class="untrained-mark">[ ! ]</div>
+    <h1>The desk isn't set up yet.</h1>
+    <p>Train the classifier once to build the model + figures:</p>
+    <pre class="cmd">python manage.py train</pre>
+    <p class="mono" style="color:var(--muted);font-size:12.5px">Builds a reproducible ~920-email corpus (offline), fits TF-IDF + LogisticRegression, writes <code>artifacts/</code>.</p>
+  </section>
+</main>
+{% else %}
+<main class="wrap">
+
+  <!-- ── Masthead ──────────────────────────────────────────── -->
+  <section class="masthead">
+    <p class="eyebrow">Logistic regression · classification metrics</p>
+    <h1>{{ results.baseline_acc_pct|floatformat:0 }}% accurate — and it catches
+      <span class="hl">zero spam.</span></h1>
+    <p class="lede">
+      Our inbox is <b>{{ results.spam_rate_pct|floatformat:0 }}%</b> spam. So a model that
+      blindly labels <b>every</b> email "ham" is already
+      <b>{{ results.baseline_acc_pct|floatformat:1 }}%</b> accurate — while letting
+      through <b>100%</b> of the spam. Accuracy is the wrong scorecard. Below: the
+      metrics that actually matter — <b>precision, recall, F1, ROC-AUC</b> — and the
+      one production lever nobody shows you, the <b>decision threshold</b>.
+    </p>
+  </section>
+
+  <!-- ── The accuracy paradox, side by side ────────────────── -->
+  <section class="verdict-row">
+    <div class="scorecard bad">
+      <span class="stamp bad">useless</span>
+      <div class="sc-cap"><span class="sc-title">Always-ham baseline</span></div>
+      <div class="sc-sub">predicts "not spam" for every single email</div>
+      <div class="sc-hero">
+        <span class="big tnum">{{ results.baseline_acc_pct|floatformat:1 }}%</span>
+        <span class="big-label">accuracy</span>
+      </div>
+      <div class="sc-catch">Spam caught: <b>{{ results.baseline.tp }} / {{ results.n_test_spam }}</b>
+        — every phishing mail lands in your inbox.</div>
+      <div class="sc-mini">
+        <div class="mini"><div class="m-k">Precision</div><div class="m-v">—</div></div>
+        <div class="mini"><div class="m-k">Recall</div><div class="m-v">0.00</div></div>
+        <div class="mini"><div class="m-k">F1</div><div class="m-v">0.00</div></div>
+      </div>
+    </div>
+
+    <div class="scorecard good">
+      <span class="stamp good">honest</span>
+      <div class="sc-cap"><span class="sc-title">TF-IDF + LogisticRegression</span></div>
+      <div class="sc-sub">the same held-out test set · threshold {{ results.default.threshold|floatformat:2 }}</div>
+      <div class="sc-hero">
+        <span class="big tnum">{{ results.default.roc_auc|floatformat:3 }}</span>
+        <span class="big-label">ROC-AUC</span>
+      </div>
+      <div class="sc-catch">Spam caught: <b>{{ results.default.tp }} / {{ results.n_test_spam }}</b>
+        at <b>{{ results.default_acc_pct|floatformat:1 }}%</b> accuracy — a real classifier.</div>
+      <div class="sc-mini">
+        <div class="mini"><div class="m-k">Precision</div><div class="m-v">{{ results.default.precision|floatformat:2 }}</div></div>
+        <div class="mini"><div class="m-k">Recall</div><div class="m-v">{{ results.default.recall|floatformat:2 }}</div></div>
+        <div class="mini"><div class="m-k">F1</div><div class="m-v">{{ results.default.f1|floatformat:2 }}</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Interactive threshold tuner ───────────────────────── -->
+  <section class="panel" id="tunerPanel">
+    <div class="panel-cap"><span class="tag">§ TUNE</span> Move the threshold — watch precision &amp; recall trade off
+      <span class="cap-sub">recomputed live on {{ results.n_test }} held-out emails</span></div>
+    <div class="tuner">
+      <div class="tuner-head">
+        <div class="thr-readout">
+          <span class="thr-lab">decision threshold</span>
+          <span class="thr-val" id="thrVal">0.50</span>
+        </div>
+        <div class="slider-wrap">
+          <input type="range" id="thrSlider" min="0.05" max="0.95" step="0.01" value="0.50">
+          <div class="slider-scale"><span>0.05 · catch everything</span><span>0.95 · flag only the obvious</span></div>
+        </div>
+        <div class="preset-btns">
+          <button class="preset" data-thr="{{ results.hi_precision.threshold|floatformat:2 }}">High precision</button>
+          <button class="preset" data-thr="{{ results.best_f1.threshold|floatformat:2 }}">Best F1</button>
+          <button class="preset" data-thr="0.50">Default 0.50</button>
+        </div>
+      </div>
+      <div class="tuner-grid">
+        <div class="cmatrix">
+          <div class="cm-cell tn"><div class="cm-k">True negative</div><div class="cm-n tnum" id="cmTn">—</div><div class="cm-d">ham correctly delivered</div></div>
+          <div class="cm-cell fp"><div class="cm-k">False positive</div><div class="cm-n tnum" id="cmFp">—</div><div class="cm-d">real email → junk (costly!)</div></div>
+          <div class="cm-cell fn"><div class="cm-k">False negative</div><div class="cm-n tnum" id="cmFn">—</div><div class="cm-d">spam slips into inbox</div></div>
+          <div class="cm-cell tp"><div class="cm-k">True positive</div><div class="cm-n tnum" id="cmTp">—</div><div class="cm-d">spam correctly caught</div></div>
+        </div>
+        <div class="tuner-metrics">
+          <div class="tm"><div class="tm-k">Precision</div><div class="tm-v" id="mPrec">—</div><div class="tm-bar"><span id="barPrec"></span></div></div>
+          <div class="tm rec"><div class="tm-k">Recall</div><div class="tm-v" id="mRec">—</div><div class="tm-bar"><span id="barRec"></span></div></div>
+          <div class="tm"><div class="tm-k">F1 score</div><div class="tm-v" id="mF1">—</div><div class="tm-bar"><span id="barF1"></span></div></div>
+          <div class="tm rec"><div class="tm-k">Accuracy</div><div class="tm-v" id="mAcc">—</div><div class="tm-bar"><span id="barAcc"></span></div></div>
+        </div>
+      </div>
+      <div class="panel-note" id="thrNote">
+        <b>Precision vs recall is a dial, not a fact.</b> Lower the threshold and you catch more spam
+        (recall ↑) but wrongly junk more real mail (precision ↓). There is no "correct" value — only
+        the one that fits what a false positive costs you.
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Figures ───────────────────────────────────────────── -->
+  <section class="fig-grid">
+    <figure class="fig">
+      <figcaption><span class="tag">FIG. 1</span> Confusion matrix @ {{ results.default.threshold|floatformat:2 }}</figcaption>
+      <img src="{{ charts.confusion }}" alt="Confusion matrix">
+    </figure>
+    <figure class="fig">
+      <figcaption><span class="tag">FIG. 2</span> ROC curve — AUC {{ results.default.roc_auc|floatformat:3 }}</figcaption>
+      <img src="{{ charts.roc }}" alt="ROC curve">
+    </figure>
+    <figure class="fig">
+      <figcaption><span class="tag">FIG. 3</span> Precision–Recall curve (imbalanced)</figcaption>
+      <img src="{{ charts.pr }}" alt="Precision recall curve">
+    </figure>
+    <figure class="fig">
+      <figcaption><span class="tag">FIG. 4</span> Score distribution — why the threshold is a choice</figcaption>
+      <img src="{{ charts.distribution }}" alt="Predicted probability distribution">
+    </figure>
+  </section>
+
+  <!-- ── Live classify ─────────────────────────────────────── -->
+  <section class="panel">
+    <div class="panel-cap"><span class="tag">§ CLASSIFY</span> Paste an email — get P(spam) + the words that decided it</div>
+    <div class="try-grid">
+      <div class="try-left">
+        <div class="samples">
+          {% for label, body in samples %}
+          <button class="sample-btn" data-text="{{ body }}">{{ label }}</button>
+          {% endfor %}
+        </div>
+        <textarea id="emailText" placeholder="Paste or type an email here…">{{ samples.0.1 }}</textarea>
+        <button type="button" class="btn" id="classifyBtn">Classify email →</button>
+      </div>
+      <div class="try-out">
+        <div class="gauge">
+          <span class="g-val tnum" id="gVal">—</span><span class="g-unit">P(spam)</span>
+        </div>
+        <span class="verdict idle" id="verdict">awaiting input</span>
+        <div class="prob-bar"><span id="probFill"></span><i class="thr-tick" id="probTick"></i></div>
+        <div class="tokens">
+          <div class="t-lab">▲ pushed toward spam</div>
+          <div class="token-tags" id="spamTokens"><span class="mono" style="color:var(--muted);font-size:12px">—</span></div>
+          <div class="t-lab">▼ pulled toward ham</div>
+          <div class="token-tags" id="hamTokens"><span class="mono" style="color:var(--muted);font-size:12px">—</span></div>
+        </div>
+        <div class="try-endpoint">POST /classify/ · scored against threshold <span id="epThr">{{ results.default.threshold|floatformat:2 }}</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Token weight tables ───────────────────────────────── -->
+  <section class="panel">
+    <div class="panel-cap"><span class="tag">§ WEIGHTS</span> What the linear model learned — top coefficients
+      <span class="cap-sub">the readability payoff of Logistic Regression</span></div>
+    <div class="words-grid">
+      <div class="words-col spam">
+        <h3>Most spam-indicative tokens</h3>
+        {% for t in results.tokens.spam %}
+        <div class="wrow">
+          <span class="w-tok" title="{{ t.token }}">{{ t.token }}</span>
+          <span class="w-bar"><span style="width:{% widthratio t.weight results.tokens.spam.0.weight 100 %}%"></span></span>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="words-col ham">
+        <h3>Most ham-indicative tokens</h3>
+        {% for t in results.tokens.ham %}
+        <div class="wrow">
+          <span class="w-tok" title="{{ t.token }}">{{ t.token }}</span>
+          <span class="w-bar"><span data-w="{{ t.weight }}"></span></span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+</main>
+{% endif %}
+
+<footer class="footer">
+  <span class="mono">Spam Desk</span> — a scikit-learn classification study on a reproducible
+  <b>{{ results.n_samples }}-email</b> corpus ({{ results.spam_rate_pct|floatformat:0 }}% spam):
+  <b>TfidfVectorizer</b> → <b>LogisticRegression</b> (class-weight balanced), scored with
+  <b>precision / recall / F1 / ROC-AUC</b>, a leak-free train/test split, and a live
+  threshold tuner.<br>
+  Django + scikit-learn · matplotlib figures · zero front-end frameworks.
+</footer>
+
+<div class="toast" id="toast" hidden></div>
+{% if trained %}<script id="testData" type="application/json">{{ test_json|safe }}</script>{% endif %}
+<script src="{% static 'classifier/app.js' %}"></script>
+</body>
+</html>

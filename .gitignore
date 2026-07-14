@@ -1,0 +1,11 @@
+venv/
+__pycache__/
+*.pyc
+db.sqlite3
+.DS_Store
+.env
+artifacts/
+screenshots/
+LINKEDIN_POST.md
+LINKEDIN_POST_READY.txt
+runserver.out
